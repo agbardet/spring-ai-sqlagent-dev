@@ -1,9 +1,12 @@
 package dev.spring.ai.sqlagent.repository;
 
 import dev.spring.ai.sqlagent.entity.ChatHistoryEntity;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
@@ -12,18 +15,26 @@ import java.util.List;
 @Repository
 public interface ChatHistoryRepository extends JpaRepository<ChatHistoryEntity, Long> {
 
-    // Get all messages for a conversation, ordered by timestamp
+    // For Spring AI ChatMemory (windowed queries)
+    @Query("SELECT c FROM ChatHistoryEntity c WHERE c.conversationId = :conversationId " +
+            "ORDER BY c.timestamp DESC LIMIT :maxMessages")
+    List<ChatHistoryEntity> findLastNMessagesByConversationId(@Param("conversationId") String conversationId,
+                                                              @Param("maxMessages") int maxMessages);
+
+    // For complete history (all messages)
     List<ChatHistoryEntity> findByConversationIdOrderByTimestampAsc(String conversationId);
 
-    // Get all messages for a user across all conversations
-    List<ChatHistoryEntity> findByUserIdOrderByTimestampAsc(String userId);
+    // For finding all conversation IDs
+    @Query("SELECT DISTINCT c.conversationId FROM ChatHistoryEntity c ORDER BY c.conversationId")
+    List<String> findDistinctConversationIds();
 
-    // Get conversation history with pagination
-    Page<ChatHistoryEntity> findByConversationIdOrderByTimestampAsc(String conversationId, Pageable pageable);
+    // For analytics by message type
+    @Query("SELECT COUNT(c) FROM ChatHistoryEntity c WHERE c.messageType = :messageType")
+    long countByMessageType(@Param("messageType") MessageType messageType);
 
-    // Count messages in a conversation
+    // For analytics
     long countByConversationId(String conversationId);
 
-    // Delete old conversations (for cleanup)
+    // For cleanup (if needed)
     void deleteByConversationIdAndTimestampBefore(String conversationId, LocalDateTime cutoffDate);
 }

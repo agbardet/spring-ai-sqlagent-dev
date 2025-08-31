@@ -1,6 +1,8 @@
 package dev.spring.ai.sqlagent.config;
 
 import dev.spring.ai.sqlagent.advisor.CompleteChatHistoryAdvisor;
+import dev.spring.ai.sqlagent.repository.UnifiedChatMemoryRepository;
+import dev.spring.ai.sqlagent.service.PreservingChatMemory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
@@ -19,13 +21,17 @@ import java.util.List;
 @Configuration
 public class ChatClientConfig {
 
-    @Bean
+    /*@Bean
     public ChatMemory chatMemory(JdbcChatMemoryRepository jdbcChatMemoryRepository) {
         return MessageWindowChatMemory.builder().maxMessages(10)
                 .chatMemoryRepository(jdbcChatMemoryRepository).build();
+    }*/
+
+    @Bean
+    public ChatMemory chatMemory(UnifiedChatMemoryRepository unifiedRepository) {
+        // Use our custom PreservingChatMemory instead of MessageWindowChatMemory
+        return new PreservingChatMemory(unifiedRepository, 10);
     }
-
-
     @Bean
     public ChatClient ollamaChatClient(OllamaChatModel ollamaChatModel
             , ChatMemory chatMemory

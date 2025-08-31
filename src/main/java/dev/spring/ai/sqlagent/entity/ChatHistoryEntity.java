@@ -2,12 +2,12 @@ package dev.spring.ai.sqlagent.entity;
 
 
 import jakarta.persistence.*;
-import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.chat.messages.*;
 
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "complete_chat_history")
+@Table(name = "chat_history")
 public class ChatHistoryEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -27,9 +27,9 @@ public class ChatHistoryEntity {
     private LocalDateTime timestamp;
 
     @Column(name = "user_id")
-    private String userId; // Optional: for multi-user support
+    private String userId;
 
-    // Constructors
+    // Constructors, getters, setters (same as before)
     public ChatHistoryEntity() {}
 
     public ChatHistoryEntity(String conversationId, MessageType messageType,
@@ -41,6 +41,20 @@ public class ChatHistoryEntity {
         this.timestamp = LocalDateTime.now();
     }
 
+
+    // Convert to Spring AI Message for context
+    public Message toSpringAIMessage() {
+        switch (messageType) {
+            case USER:
+                return new UserMessage(content);
+            case ASSISTANT:
+                return new AssistantMessage(content);
+            case SYSTEM:
+                return new SystemMessage(content);
+            default:
+                return new UserMessage(content);
+        }
+    }
     // Getters and Setters
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

@@ -25,7 +25,7 @@ public class AutomaticChatController {
     /**
      * Simple chat endpoint - ALL saving happens automatically!
      */
-    @PostMapping("/message")
+    @PostMapping("/my-message")
     public String chat(@RequestParam String conversationId,
                        @RequestParam String message,
                        @RequestParam(required = false) String userId) {
@@ -51,7 +51,7 @@ public class AutomaticChatController {
     /**
      * Streaming chat - also automatically saved!
      */
-    @PostMapping("/stream")
+    @PostMapping("/my-stream")
     public Flux<String> streamChat(@RequestParam String conversationId,
                                    @RequestParam String message,
                                    @RequestParam(required = false) String userId) {
@@ -74,7 +74,7 @@ public class AutomaticChatController {
     /**
      * Get complete conversation history (read-only operation)
      */
-    @GetMapping("/history/{conversationId}")
+    @GetMapping("/my-history/{conversationId}")
     public List<ChatHistoryEntity> getHistory(@PathVariable String conversationId) {
         return historyService.getCompleteConversationHistory(conversationId);
     }
@@ -82,7 +82,7 @@ public class AutomaticChatController {
     /**
      * Get conversation statistics
      */
-    @GetMapping("/stats/{conversationId}")
+    @GetMapping("/my-stats/{conversationId}")
     public ConversationStats getStats(@PathVariable String conversationId) {
         return historyService.getConversationStats(conversationId);
     }

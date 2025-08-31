@@ -6,3 +6,15 @@ app:
       save-user-messages: true
       save-assistant-messages: true
     default-conversation-id: "default"
+
+    max-context-messages: 10  # How many messages AI sees as context
+    streaming:
+      timeout-seconds: 30     # Streaming timeout
+      buffer-size: 1024      # Stream buffer size
+
+# For streaming responses
+server:
+  compression:
+    enabled: true
+  http2:
+    enabled: true

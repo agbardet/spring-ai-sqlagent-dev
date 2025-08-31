@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+// 5. Service for Complete History (using same table)
 @Service
 @Transactional
 public class CompleteChatHistoryService {
@@ -22,19 +23,7 @@ public class CompleteChatHistoryService {
         this.repository = repository;
     }
 
-    public ChatHistoryEntity saveUserMessage(String conversationId, String content, String userId) {
-        logger.debug("Saving USER message for conversation: {}", conversationId);
-        ChatHistoryEntity entity = new ChatHistoryEntity(conversationId, MessageType.USER, content, userId);
-        return repository.save(entity);
-    }
-
-    public ChatHistoryEntity saveAssistantMessage(String conversationId, String content, String userId) {
-        logger.debug("Saving ASSISTANT message for conversation: {}", conversationId);
-        ChatHistoryEntity entity = new ChatHistoryEntity(conversationId, MessageType.ASSISTANT, content, userId);
-        return repository.save(entity);
-    }
-
-    @Transactional
+    @Transactional(readOnly = true)
     public List<ChatHistoryEntity> getCompleteConversationHistory(String conversationId) {
         logger.debug("Retrieving complete history for conversation: {}", conversationId);
         return repository.findByConversationIdOrderByTimestampAsc(conversationId);

@@ -1,5 +1,7 @@
 package dev.spring.ai.sqlagent.advisor;
 
+import dev.spring.ai.sqlagent.entity.ChatHistoryEntity;
+import dev.spring.ai.sqlagent.repository.ChatHistoryRepository;
 import dev.spring.ai.sqlagent.service.CompleteChatHistoryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,14 +23,11 @@ import java.util.Map;
 @Component
 public class CompleteChatHistoryAdvisor implements CallAdvisor, StreamAdvisor {
 
-    private final CompleteChatHistoryService historyService;
+    private final ChatHistoryRepository repository;
     private static final Logger logger = LoggerFactory.getLogger(CompleteChatHistoryAdvisor.class);
 
-    // Default conversation ID when none is provided
-    private static final String DEFAULT_CONVERSATION_ID = "default";
-
-    public CompleteChatHistoryAdvisor(CompleteChatHistoryService historyService) {
-        this.historyService = historyService;
+    public CompleteChatHistoryAdvisor(ChatHistoryRepository repository) {
+        this.repository = repository;
     }
 
     @Override
@@ -38,144 +37,99 @@ public class CompleteChatHistoryAdvisor implements CallAdvisor, StreamAdvisor {
 
     @Override
     public int getOrder() {
-        return Ordered.HIGHEST_PRECEDENCE + 100; // Run after memory advisor but before others
+        return Ordered.LOWEST_PRECEDENCE; // Run AFTER MessageChatMemoryAdvisor
     }
 
     @Override
-    public ChatClientResponse adviseCall(ChatClientRequest chatClientRequest, CallAdvisorChain callAdvisorChain) {
-        // Extract conversation ID and user ID from request
-        String conversationId = extractConversationId(chatClientRequest);
-        String userId = extractUserId(chatClientRequest);
+    public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
+        String conversationId = extractConversationId(request);
+        String userId = extractUserId(request);
 
-        logger.debug("🔄 Intercepting SYNCHRONOUS chat interaction for conversation: {}", conversationId);
+        logger.debug("🔄 [SYNC] Enhancing messages with metadata for conversation: {}", conversationId);
 
         try {
-            // 1. AUTOMATICALLY SAVE USER MESSAGE(S) BEFORE AI CALL
-            saveUserMessages(chatClientRequest, conversationId, userId);
+            // MessageChatMemoryAdvisor with PreservingChatMemory already saves ALL messages
+            // We just need to enhance them with userId metadata
+            enhanceRecentMessagesWithUserId(conversationId, userId);
 
-            // 2. Proceed with the AI call using the advisor chain
-            ChatClientResponse response = callAdvisorChain.nextCall(chatClientRequest);
-
-            // 3. AUTOMATICALLY SAVE AI RESPONSE AFTER AI CALL
-            saveAssistantResponse(response, conversationId, userId);
-
-            logger.info("Automatically saved complete SYNCHRONOUS interaction for conversation: {}", conversationId);
-            return response;
+            // Continue with the chain
+            return chain.nextCall(request);
 
         } catch (Exception e) {
-            logger.error("Error in CompleteChatHistoryAdvisor for conversation: {}", conversationId, e);
-            // Continue with the chain even if saving fails - don't break the user experience
-            return callAdvisorChain.nextCall(chatClientRequest);
+            logger.error("❌ Error in CompleteChatHistoryAdvisor [SYNC]", e);
+            return chain.nextCall(request);
         }
     }
 
     @Override
-    public Flux<ChatClientResponse> adviseStream(ChatClientRequest chatClientRequest, StreamAdvisorChain streamAdvisorChain) {
-        // Extract conversation ID and user ID from request
-        String conversationId = extractConversationId(chatClientRequest);
-        String userId = extractUserId(chatClientRequest);
+    public Flux<ChatClientResponse> adviseStream(ChatClientRequest request, StreamAdvisorChain chain) {
+        String conversationId = extractConversationId(request);
+        String userId = extractUserId(request);
 
-        logger.debug("🔄 Intercepting STREAMING chat interaction for conversation: {}", conversationId);
+        logger.debug("🔄 [STREAM] Processing streaming request for conversation: {}", conversationId);
 
         try {
-            // 1. AUTOMATICALLY SAVE USER MESSAGE(S) BEFORE STREAMING STARTS
-            saveUserMessages(chatClientRequest, conversationId, userId);
+            // For streaming, we need to:
+            // 1. Let MessageChatMemoryAdvisor save user message first
+            // 2. Collect streaming responses
+            // 3. Enhance messages with userId after streaming completes
 
-            // 2. Proceed with the streaming AI call
-            Flux<ChatClientResponse> responseStream = streamAdvisorChain.nextStream(chatClientRequest);
-
-            // 3. Collect streaming responses and save the final aggregated response
-            return responseStream
-                    .collectList()
-                    .doOnNext(responses -> {
+            return chain.nextStream(request)
+                    .collectList() // Collect all streaming chunks
+                    .flatMapMany(responses -> {
                         try {
-                            // Aggregate all streaming responses into final response
-                            String finalResponse = aggregateStreamingResponses(responses);
-                            if (!finalResponse.isEmpty()) {
-                                historyService.saveAssistantMessage(conversationId, finalResponse, userId);
-                                logger.info("✅ Automatically saved complete STREAMING interaction for conversation: {}", conversationId);
+                            // Aggregate streaming response content
+                            String aggregatedContent = aggregateStreamingResponses(responses);
+
+                            if (!aggregatedContent.isEmpty()) {
+                                logger.debug("📊 [STREAM] Aggregated {} streaming responses: {}",
+                                        responses.size(), truncateForLog(aggregatedContent));
                             }
+
+                            // Enhance recent messages with userId metadata
+                            enhanceRecentMessagesWithUserId(conversationId, userId);
+
+                            logger.info("✅ [STREAM] Enhanced streaming interaction for conversation: {}", conversationId);
+
                         } catch (Exception e) {
-                            logger.error("Error saving streaming response for conversation: {}", conversationId, e);
+                            logger.error("❌ Error processing streaming response for conversation: {}", conversationId, e);
                         }
+
+                        // Return the original responses as a stream
+                        return Flux.fromIterable(responses);
                     })
-                    .flatMapMany(Flux::fromIterable);
+                    .onErrorResume(error -> {
+                        logger.error("❌ Error in streaming advisor chain", error);
+                        // Continue with original stream on error
+                        return chain.nextStream(request);
+                    });
 
         } catch (Exception e) {
-            logger.error("Error in streaming CompleteChatHistoryAdvisor for conversation: {}", conversationId, e);
-            // Continue with the chain even if saving fails
-            return streamAdvisorChain.nextStream(chatClientRequest);
+            logger.error("❌ Error in CompleteChatHistoryAdvisor [STREAM]", e);
+            return chain.nextStream(request);
         }
     }
 
-    /**
-     * Extract conversation ID from request advisor context
-     */
-    private String extractConversationId(ChatClientRequest request) {
-        Map<String, Object> context = request.context();
-
-        // Try to get from advisor context first
-        Object conversationId = context.get(ChatMemory.CONVERSATION_ID);
-
-        if (conversationId != null) {
-            return conversationId.toString();
-        }
-
-        // Try custom parameter
-        conversationId = context.get("conversationId");
-        if (conversationId != null) {
-            return conversationId.toString();
-        }
-
-        // Fallback to default
-        return DEFAULT_CONVERSATION_ID;
-    }
-
-    /**
-     * Extract user ID from request advisor context
-     */
-    private String extractUserId(ChatClientRequest request) {
-        Map<String, Object> context = request.context();
-        Object userId = context.get("userId");
-        return userId != null ? userId.toString() : null;
-    }
-
-    /**
-     * Save all user messages from the request
-     */
-    private void saveUserMessages(ChatClientRequest request, String conversationId, String userId) {
-        request.prompt().getInstructions().stream()
-                .filter(message -> message instanceof UserMessage)
-                .forEach(userMessage -> {
-                    try {
-                        historyService.saveUserMessage(conversationId, userMessage.getText(), userId);
-                        logger.debug("💾 Saved USER message: {}", truncateForLog(userMessage.getText()));
-                    } catch (Exception e) {
-                        logger.error("Failed to save user message", e);
-                    }
-                });
-    }
-
-    /**
-     * Save AI assistant response from synchronous call
-     */
-    private void saveAssistantResponse(ChatClientResponse response, String conversationId, String userId) {
-        if (response != null && response.chatResponse() != null
-                && response.chatResponse().getResult() != null
-                && response.chatResponse().getResult().getOutput() != null) {
-
-            String aiResponse = response.chatResponse().getResult().getOutput().getText();
+    private void enhanceRecentMessagesWithUserId(String conversationId, String userId) {
+        if (userId != null) {
             try {
-                historyService.saveAssistantMessage(conversationId, aiResponse, userId);
-                logger.debug("💾 Saved ASSISTANT message: {}", truncateForLog(aiResponse));
+                // Update recent messages that don't have userId set
+                List<ChatHistoryEntity> recentMessages = repository.findLastNMessagesByConversationId(conversationId, 5);
+                for (ChatHistoryEntity message : recentMessages) {
+                    if (message.getUserId() == null) {
+                        message.setUserId(userId);
+                        repository.save(message);
+                        logger.debug("🏷️ Enhanced message {} with userId: {}", message.getId(), userId);
+                    }
+                }
             } catch (Exception e) {
-                logger.error("Failed to save assistant message", e);
+                logger.error("Failed to enhance messages with userId", e);
             }
         }
     }
 
     /**
-     * Aggregate streaming responses into a single final response
+     * Aggregate streaming responses into a single content string
      */
     private String aggregateStreamingResponses(List<ChatClientResponse> responses) {
         if (responses == null || responses.isEmpty()) {
@@ -199,9 +153,18 @@ public class CompleteChatHistoryAdvisor implements CallAdvisor, StreamAdvisor {
         return aggregatedContent.toString();
     }
 
-    /**
-     * Truncate message content for logging
-     */
+    private String extractConversationId(ChatClientRequest request) {
+        Map<String, Object> context = request.context();
+        Object conversationId = context.get(ChatMemory.CONVERSATION_ID);
+        return conversationId != null ? conversationId.toString() : "default";
+    }
+
+    private String extractUserId(ChatClientRequest request) {
+        Map<String, Object> context = request.context();
+        Object userId = context.get("userId");
+        return userId != null ? userId.toString() : null;
+    }
+
     private String truncateForLog(String content) {
         if (content == null) return "null";
         return content.length() > 100 ? content.substring(0, 100) + "..." : content;

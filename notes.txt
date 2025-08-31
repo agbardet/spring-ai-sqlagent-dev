@@ -1,0 +1,32 @@
+// 12. Testing Examples
+
+/*
+# Test Synchronous Chat
+curl -X POST "http://localhost:8080/api/chat/message" \
+  -d "conversationId=test-123&message=Hello, my name is John&userId=user-456"
+
+# Test Streaming Chat
+curl -X POST "http://localhost:8080/api/chat/stream" \
+  -d "conversationId=test-123&message=What is my name?&userId=user-456" \
+  --no-buffer
+
+# Test SSE Streaming
+curl -X GET "http://localhost:8080/api/chat/stream-sse?conversationId=test-123&message=Tell me a joke&userId=user-456" \
+  -H "Accept: text/event-stream" \
+  --no-buffer
+
+# Get Complete History
+curl "http://localhost:8080/api/chat/history/test-123"
+
+# Get Current AI Context
+curl "http://localhost:8080/api/chat/context/test-123"
+
+# Get All Conversations
+curl "http://localhost:8080/api/chat/conversations"
+
+# Get Statistics
+curl "http://localhost:8080/api/chat/stats/test-123"
+
+# Clear Conversation
+curl -X DELETE "http://localhost:8080/api/chat/conversations/test-123"
+*/
