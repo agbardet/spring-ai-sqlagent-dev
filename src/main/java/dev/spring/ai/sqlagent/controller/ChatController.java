@@ -22,7 +22,7 @@ public class ChatController {
 
     @GetMapping("/chat")
     public String chat(@RequestParam("message") String message) {
-        return ollamaChatClient.prompt(message).call().content();
+        return ollamaChatClient.prompt().user(message).call().content();
     }
     @GetMapping("/openai/chat")
     public String openAIChat(@RequestParam("message") String message) {

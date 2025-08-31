@@ -1,0 +1,8 @@
+
+app:
+  chat:
+    auto-save:
+      enabled: true
+      save-user-messages: true
+      save-assistant-messages: true
+    default-conversation-id: "default"

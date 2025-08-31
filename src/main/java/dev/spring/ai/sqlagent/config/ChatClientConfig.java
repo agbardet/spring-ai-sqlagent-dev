@@ -1,5 +1,6 @@
 package dev.spring.ai.sqlagent.config;
 
+import dev.spring.ai.sqlagent.advisor.CompleteChatHistoryAdvisor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
@@ -26,11 +27,20 @@ public class ChatClientConfig {
 
 
     @Bean
-    public ChatClient ollamaChatClient(OllamaChatModel ollamaChatModel, ChatMemory chatMemory) {
+    public ChatClient ollamaChatClient(OllamaChatModel ollamaChatModel
+            , ChatMemory chatMemory
+            , CompleteChatHistoryAdvisor historyAdvisor) {
         ChatClient.Builder chatClientBuilder = ChatClient.builder(ollamaChatModel);
         Advisor loggerAdvisor = new SimpleLoggerAdvisor();
         Advisor memoryAdvisor = MessageChatMemoryAdvisor.builder(chatMemory).build();
-        return chatClientBuilder.defaultAdvisors(List.of(loggerAdvisor, memoryAdvisor))
+        return chatClientBuilder.defaultSystem("""
+                        You are an internal HR assistant. Your role is to help\s
+                        employees with questions related to HR policies, such as\s
+                        leave policies, working hours, benefits, and code of conduct.
+                        If a user asks for help with anything outside of these topics,\s
+                        kindly inform them that you can only assist with queries related to\s
+                        HR policies.
+                        """).defaultAdvisors(List.of(loggerAdvisor, memoryAdvisor, historyAdvisor))
                 .build();
     }
 
